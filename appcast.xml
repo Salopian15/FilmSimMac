@@ -5,5 +5,14 @@
     <link>https://github.com/Salopian15/FilmSimMac</link>
     <description>FilmSim updates</description>
     <language>en</language>
+    <item>
+      <title>Version 1.0</title>
+      <pubDate>Fri, 18 Dec 2026 11:40:05 +0000</pubDate>
+      <sparkle:version>1</sparkle:version>
+      <sparkle:shortVersionString>1.0</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+      <link>https://github.com/Salopian15/FilmSimMac/releases/tag/v1.0</link>
+      <enclosure url="https://github.com/Salopian15/FilmSimMac/releases/download/v1.0/FilmSim-1.0.zip" type="application/octet-stream" sparkle:edSignature="zgw6BRU336AmDd7D3FRidmbWFPrY3On5YPkAqXFMNnM13SIK4w97vcHr4QYNFjRfOL3EIIRKJKIEXKAR5h4XAg==" length="1892099"/>
+    </item>
   </channel>
 </rss>
