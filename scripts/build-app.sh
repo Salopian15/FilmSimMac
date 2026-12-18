@@ -3,17 +3,24 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+# Version comes from the release tag in CI (VERSION=0.2 BUILD=14); local builds are 0.0 (dev).
+VERSION="${VERSION:-0.0}"
+BUILD="${BUILD:-1}"
+
 swift build -c release --product FilmSim
 swift build -c release --product filmsim-cli
 BIN=$(swift build -c release --show-bin-path)
 
 APP=build/FilmSim.app
 rm -rf "$APP"
-mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$APP/Contents/Frameworks"
 cp "$BIN/FilmSim" "$APP/Contents/MacOS/FilmSim"
+# Sparkle (auto-update) framework, found next to the executable via the rpath.
+ditto "$BIN/Sparkle.framework" "$APP/Contents/Frameworks/Sparkle.framework"
+install_name_tool -add_rpath "@executable_path/../Frameworks" "$APP/Contents/MacOS/FilmSim" 2>/dev/null || true
 cp "$BIN/filmsim-cli" build/filmsim-cli
 
-cat > "$APP/Contents/Info.plist" <<'PLIST'
+cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -21,8 +28,11 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
   <key>CFBundleName</key><string>FilmSim</string>
   <key>CFBundleDisplayName</key><string>FilmSim</string>
   <key>CFBundleIdentifier</key><string>local.filmsim.FilmSim</string>
-  <key>CFBundleVersion</key><string>1</string>
-  <key>CFBundleShortVersionString</key><string>0.1</string>
+  <key>CFBundleVersion</key><string>$BUILD</string>
+  <key>CFBundleShortVersionString</key><string>$VERSION</string>
+  <key>SUFeedURL</key><string>https://raw.githubusercontent.com/Salopian15/FilmSimMac/main/appcast.xml</string>
+  <key>SUPublicEDKey</key><string>3Vo6TvYn5nvppatBFHovHvHi/OjE/H7oFB+vseCQrnM=</string>
+  <key>SUEnableAutomaticChecks</key><true/>
   <key>CFBundleExecutable</key><string>FilmSim</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>LSMinimumSystemVersion</key><string>14.0</string>
@@ -41,5 +51,7 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
 </plist>
 PLIST
 
-codesign --force --sign - "$APP" >/dev/null
+# Ad-hoc signature (no Apple Developer ID). Updates are verified with the Sparkle EdDSA key instead.
+xattr -cr "$APP"
+codesign --force --deep --sign - "$APP" >/dev/null
 echo "Built $APP and build/filmsim-cli"

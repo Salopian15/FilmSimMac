@@ -29,6 +29,7 @@ struct FilmSimApp: App {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.regular)
+        _ = Updater.shared
         NSApp.activate(ignoringOtherApps: true)
         // Debug: FILMSIM_SNAPSHOT=<dir> writes PNGs of the app's own windows after a delay.
         if let dir = ProcessInfo.processInfo.environment["FILMSIM_SNAPSHOT"] {
@@ -53,6 +54,10 @@ struct FilmCommands: Commands {
     @Environment(\.openWindow) private var openWindow
 
     var body: some Commands {
+        CommandGroup(after: .appInfo) {
+            Button("Check for Updates…") { Updater.shared.checkForUpdates() }
+                .disabled(!Updater.shared.available)
+        }
         CommandGroup(replacing: .newItem) {
             Button("Open…") { model.openPanel() }.keyboardShortcut("o")
         }

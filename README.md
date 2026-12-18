@@ -19,6 +19,29 @@ rem-jet)
 Black and white: Tri-X, T-Max 100/400, Double-X, Acros 100, HP5 Plus, FP4 Plus,
 Pan F Plus, Delta 100/400/3200
 
+Installing
+
+Download the latest zip from the Releases page, unzip it and move FilmSim.app
+into Applications. The app isn't signed with an Apple developer ID, so the
+first time you open it macOS will block it. Right-click the app and choose
+Open, or run:
+
+    xattr -dr com.apple.quarantine /Applications/FilmSim.app
+
+After that it checks for updates by itself (or use FilmSim > Check for
+Updates).
+
+Making a release
+
+Push a version tag and GitHub Actions does the rest (builds the app, makes
+the release, updates appcast.xml):
+
+    git tag v0.2
+    git push origin v0.2
+
+The workflow needs the Sparkle private key saved as a repository secret
+called SPARKLE_PRIVATE_KEY.
+
 Building it
 
 You need macOS 14 or later and the Xcode command line tools.

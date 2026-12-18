@@ -1,0 +1,50 @@
+name: Release
+
+# Push a tag like v0.2 to build the app, publish it as a GitHub release
+# and add it to appcast.xml so installed copies pick up the update.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          VERSION="$VERSION" BUILD="$GITHUB_RUN_NUMBER" ./scripts/build-app.sh
+          ditto -c -k --keepParent build/FilmSim.app "FilmSim-$VERSION.zip"
+
+      - name: Sign update
+        env:
+          SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
+        run: |
+          printf '%s' "$SPARKLE_PRIVATE_KEY" > "$RUNNER_TEMP/sparkle_key"
+          .build/artifacts/sparkle/Sparkle/bin/sign_update --ed-key-file "$RUNNER_TEMP/sparkle_key" "FilmSim-$VERSION.zip" > "$RUNNER_TEMP/sig.txt"
+          rm "$RUNNER_TEMP/sparkle_key"
+          cat "$RUNNER_TEMP/sig.txt"
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" "FilmSim-$VERSION.zip" --title "FilmSim $VERSION" --generate-notes
+
+      - name: Update appcast
+        run: |
+          git fetch origin main
+          git checkout main
+          python3 scripts/update-appcast.py "$VERSION" "$GITHUB_RUN_NUMBER" \
+            "https://github.com/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME/FilmSim-$VERSION.zip" \
+            "$(cat "$RUNNER_TEMP/sig.txt")"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add appcast.xml
+          git commit -m "appcast: $VERSION"
+          git push origin main
