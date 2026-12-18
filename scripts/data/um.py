@@ -1,0 +1,12 @@
+import sys, json, math, numpy as np; sys.path.insert(0, '.')
+src = open('build_data.py').read()
+exec(src.split("# ------------------------------------------------------------------ Fuji vector")[0])
+exec("def kodak" + src.split("def kodak")[1].split("OUT['e100']")[0])
+r = kodak('ds3/ultramax.pdf', 4, char=(81, 113), dyes=(4, (357, 113)), neg=True)
+g = graph('ds3/ultramax.pdf', 4, near=(77, 371), minpts=2, minspan=3)
+for i, c in enumerate(g['curves']): print(i, len(c), 'x %.0f-%.0f' % (c[0][0], c[-1][0]), 'max %.2f@%.0f' % max((q[1], q[0]) for q in c))
+r['sens'] = {k: spec_sample(c) for k, c in by_peak([c for c in g['curves'] if len(c) > 30]).items()}
+print({k: (v[0], v[-1]) for k, v in r['char'].items()}, r['cal'])
+print({k: (v[0], v[-1], max(q[1] for q in v)) for k, v in r['sens'].items()})
+print({k: (v[0], v[-1]) for k, v in r['dyes'].items()})
+json.dump({'ultramax400': r}, open('stock_um.json', 'w'))

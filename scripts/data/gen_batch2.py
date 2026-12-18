@@ -1,0 +1,135 @@
+import json, itertools, math, numpy as np, warnings; warnings.filterwarnings('ignore')
+from scipy.optimize import least_squares
+A = json.load(open('stock_data2.json')); F = json.load(open('stock_fuji_neg.json')); T = json.load(open('stock_v500t.json'))
+B = json.load(open('stock_bw.json')); V250 = json.load(open('stock_data.json'))['vision3_250d']['dyes']; P800 = A['portra800']
+wl = np.arange(400, 701, 5)
+def arr(c, grid=wl): xs, ys = zip(*c); return np.interp(grid, xs, ys)
+def shifted(c, s, grid=wl): xs, ys = zip(*c); return np.interp(grid - s, xs, ys)
+def pts(a): return ', '.join(f'.init({x:g}, {round(y, 4):g})' for x, y in a)
+log = []
+# ---------- negative dye fits: best of VISION3 250D / 500T shapes, wavelength-shifted
+def fit_dyes(d):
+    lo = max(d['neutral'][0][0], d['dmin'][0][0]); hi = min(d['neutral'][-1][0], d['dmin'][-1][0]); m = (wl >= lo) & (wl <= hi)
+    target = arr(d['neutral']) - arr(d['dmin']); best = None
+    for basis_name, Bs in (('VISION3 250D', V250), ('VISION3 500T', T['dyes'])):
+        for sc, sm, sy in itertools.product(range(-6, 37, 2), range(-12, 13, 2), range(-12, 19, 2)):
+            M = np.stack([shifted(Bs['cyan'], sc), shifted(Bs['magenta'], sm), shifted(Bs['yellow'], sy)], 1)
+            x, *_ = np.linalg.lstsq(M[m], target[m], rcond=None); r = np.sqrt(np.mean((M[m] @ x - target[m]) ** 2))
+            if best is None or r < best[0]: best = (r, basis_name, (sc, sm, sy), Bs)
+    r, name, sh, Bs = best
+    grid = np.arange(400, 801, 5)
+    return dict(rms=r, basis=name, shift=sh, dyes={k: list(zip(grid.tolist(), shifted(Bs[k], s, grid).tolist())) for k, s in zip(('cyan', 'magenta', 'yellow'), sh)})
+NEG = {'portra800': P800, 'pro400h': F['pro400h'], 'superia400': F['superia400']}
+fits = {k: fit_dyes(v['dyes']) for k, v in NEG.items()}
+for k, f in fits.items(): log.append(f'{k}: dyes from {f["basis"]} shifted {f["shift"]} nm, neutral fit rms {f["rms"]:.3f}')
+# ---------- VISION3 500T base density: not published; Portra 800's published D-min shape, scaled to 500T's curve D-min
+SM = {}
+def statusM():
+    W = np.arange(380, 731, 10)
+    def st(tab, lo, hi):
+        ks = sorted(tab); o = []
+        for w in W:
+            v = tab[ks[0]] - lo * (ks[0] - w) if w < ks[0] else (tab[ks[-1]] + hi * (w - ks[-1]) if w > ks[-1] else np.interp(w, ks, [tab[k] for k in ks]))
+            o.append(10 ** (v - 5))
+        o = np.array(o); return o / o.sum()
+    return W, [st({620:2.109,630:4.479,640:5.000,650:4.899,660:4.578,670:4.252,680:3.875,690:3.491,700:3.099,710:2.687,720:2.269,730:1.859}, 0.260, -0.040),
+               st({470:1.152,480:2.207,490:3.156,500:3.804,510:4.272,520:4.626,530:4.872,540:5.000,550:4.995,560:4.818,570:4.458,580:3.915,590:3.172,600:2.239,610:1.070}, 0.106, -0.170),
+               st({410:2.103,420:4.111,430:4.632,440:4.871,450:5.000,460:4.955,470:4.743,480:4.343,490:3.743,500:2.990,510:1.852}, 0.250, -0.220)]
+W, S = statusM()
+dmin0 = np.interp(W, *zip(*P800['dyes']['dmin']))
+target = [T['char'][k][0][1] for k in 'RGB']
+def model(g): # smooth gain through three anchors
+    gain = np.interp(W, [450, 550, 650], g); return dmin0 * gain
+def res(g): d = model(g); return [-math.log10((s * 10 ** -d).sum()) - t for s, t in zip(S, target)][::-1] if False else [-math.log10((S[i] * 10 ** -d).sum()) - target[i] for i in range(3)]
+g = least_squares(res, [1, 1, 1]).x
+base500 = list(zip(W.tolist(), model(g).tolist()))
+log.append(f'500T base: Portra 800 D-min x gains {np.round(g, 3)} (450/550/650 nm) -> Status M residual {np.round(res(g), 4)}')
+# ---------- MTF fits
+def g_(s, f): return np.exp(-2 * np.pi ** 2 * (s * f / 1000) ** 2)
+def fit_single(pts_):
+    f = np.array([p[0] for p in pts_]); m = np.array([p[1] for p in pts_]); sel = (f > 1.5); f, m = f[sel], m[sel]
+    mod = lambda p, f: (p[2] * g_(p[0], f) + (1 - p[2]) * g_(p[1], f)) * (1 + p[3] * (1 - g_(p[4], f)))
+    best = min((least_squares(lambda p: np.log(mod(p, f)) - np.log(m), i, bounds=([0.1, 0.1, 0, 0, 10], [60, 120, 1, 3, 300])) for i in ([2, 8, .5, .3, 40], [3, 12, .6, .2, 25], [1.5, 6, .4, .5, 60])), key=lambda r: r.cost)
+    return best.x, float(np.sqrt(np.mean((mod(best.x, f) - m) ** 2)) * 100)
+def fit_layers(ch):
+    data = {}
+    for k, v in ch.items():
+        f = np.array([p[0] for p in v]); m = np.array([p[1] for p in v]); s = (f > 2) & (f < 90); data[k] = (f[s], m[s])
+    keys = ['R', 'G', 'B']
+    def mod(p, k, f): i = keys.index(k); return (p[3 + 2 * i] * g_(p[0], f) + (1 - p[3 + 2 * i]) * g_(p[1], f)) * (1 + p[4 + 2 * i] * (1 - g_(p[2], f)))
+    def r(p): return np.concatenate([np.log(mod(p, k, data[k][0])) - np.log(data[k][1]) for k in keys])
+    best = min((least_squares(r, p0, bounds=([0.1, 0.1, 10] + [0, 0] * 3, [60, 120, 300] + [1, 3] * 3)) for p0 in ([2, 8, 40] + [.5, .2] * 3, [3, 10, 25] + [.5, .3] * 3)), key=lambda x: x.cost)
+    p = best.x; errs = [np.sqrt(np.mean((mod(p, k, data[k][0]) - data[k][1]) ** 2)) * 100 for k in keys]
+    return p, errs, data
+L = ['// Generated by scripts/data/gen_batch2.py — do not edit by hand. Second batch of data sheets (see README).', '', 'enum Sheets2 {']
+def emit_curves(prefix, d):
+    for k in 'RGB':
+        if k in d: L.append(f'        static let {prefix}{k}: [CurvePoint] = [{pts(d[k])}]')
+def emit_sens(d, keys=('red', 'green', 'blue', 'fourth')):
+    for k in keys:
+        if k in d: L.append(f'        static let logSens_{k}: [DataPoint] = [{pts(d[k])}]')
+def emit_mtf_single(m, label):
+    p, e = fit_single(m); log.append(f'{label} MTF fit rms {e:.2f}%')
+    L.append(f'        static let mtfData: [DataPoint] = [{pts(m)}]')
+    L.append(f'        /// Fit of the published MTF: rms {e:.2f}%.')
+    L.append(f'        static let mtf = MTFModel(sigma1: {p[0]:.3f}, sigma2: {p[1]:.3f}, weight1: {p[2]:.4f}, adjacencyStrength: {p[3]:.4f}, adjacencyRadius: {p[4]:.2f})')
+def emit_mtf_layers(ch, label):
+    p, e, data = fit_layers(ch); log.append(f'{label} per-layer MTF rms R/G/B {np.round(e, 2)}')
+    L.append(f'        static let mtfLayers = LayerMTF(sigma1: {p[0]:.3f}, sigma2: {p[1]:.3f}, adjacencyRadius: {p[2]:.2f}, weight1: [{p[3]:.4f}, {p[5]:.4f}, {p[7]:.4f}], adjacencyStrength: [{p[4]:.4f}, {p[6]:.4f}, {p[8]:.4f}])')
+    for k in 'RGB': L.append(f'        static let mtf{k}: [DataPoint] = [' + ', '.join(f'.init({a:g}, {b:g})' for a, b in zip(*data[k])) + ']')
+    mean = [(float(f), float(np.exp(np.mean([np.log(np.interp(f, *data[k])) for k in 'RGB'])))) for f in data['G'][0]]
+    emit_mtf_single(mean, label + ' (mean)')
+# E100VS, E100G
+for name in ('e100vs', 'e100g'):
+    d = A[name]; L.append(f'    enum {name} {{'); emit_curves('curve', d['char']); emit_sens(d['sens'])
+    for k in ('cyan', 'magenta', 'yellow'): L.append(f'        static let dye_{k}: [DataPoint] = [{pts(d["dyes"][k])}]')
+    if 'mtf_channels' in d: emit_mtf_layers(d['mtf_channels'], name)
+    L.append('    }')
+# Negatives
+for name, d in NEG.items():
+    L.append(f'    enum {name} {{'); emit_curves('curve', d['char']); emit_sens(d['sens'])
+    if name == 'portra800': emit_curves('push1', d['push1']); emit_curves('push2', d['push2'])
+    f = fits[name]
+    L.append(f'        /// Dye shapes: {f["basis"]}, shifted {f["shift"]} nm, fitted to the published neutral (rms {f["rms"]:.3f}).')
+    for k in ('cyan', 'magenta', 'yellow'): L.append(f'        static let dye_{k}: [DataPoint] = [{pts(f["dyes"][k])}]')
+    L.append(f'        static let dmin: [DataPoint] = [{pts(d["dyes"]["dmin"])}]')
+    L.append(f'        static let neutralFitRMS = {f["rms"]:.4f}')
+    L.append(f'        static let dyeBasis = "{f["basis"]}"')
+    if 'mtf_channels' in d: emit_mtf_layers(d['mtf_channels'], name)
+    else: emit_mtf_single(d['mtf'], name)
+    L.append('    }')
+# VISION3 500T
+L.append('    enum vision3_500t {'); emit_curves('curve', T['char']); emit_sens(T['sens'])
+for k in ('cyan', 'magenta', 'yellow'): L.append(f'        static let dye_{k}: [DataPoint] = [{pts(T["dyes"][k])}]')
+L.append(f'        /// Not published for 500T: Portra 800 D-min shape scaled to 500T\'s Status M D-min.')
+L.append(f'        static let dmin: [DataPoint] = [{pts(base500)}]')
+emit_mtf_layers(T['mtf_channels'], 'vision3_500t'); L.append('    }')
+# B&W: development curves with ISO 6 speed (S = 0.8 / H at D = fog + 0.1) -> push stops vs box speed
+def iso_speed(c):
+    fog = c[0][1]
+    for (x0, y0), (x1, y1) in zip(c, c[1:]):
+        if y0 <= fog + 0.1 <= y1: lh = x0 + (fog + 0.1 - y0) / (y1 - y0) * (x1 - x0); return 0.8 / 10 ** lh
+for name, box in (('trix400', 400), ('tmax400', 400)):
+    d = B[name]; L.append(f'    enum {name} {{')
+    devs = []
+    for t, c in d['dev'].items():
+        s = iso_speed(c); devs.append((t, s, math.log2(s / box)))
+        log.append(f'{name} D-76 {t} min: ISO speed {s:.0f} -> {math.log2(s / box):+.2f} stops vs box')
+    nominal = min(devs, key=lambda v: abs(v[2]))
+    for t, s, stops in devs:
+        L.append(f'        /// D-76 {t} min: ISO speed {s:.0f} from the curve.')
+        L.append(f'        static let dev{t.replace(".", "_")}: [CurvePoint] = [{pts(d["dev"][t])}]')
+    L.append('        static let devSpeeds: [(String, Double)] = [' + ', '.join(f'("{t}", {s:.1f})' for t, s, _ in devs) + ']')
+    L.append(f'        static let logSens: [DataPoint] = [{pts(d["sens"])}]')
+    emit_mtf_single(d['mtf'], name); L.append('    }')
+L.append('    enum hp5 {')
+L.append(f'        /// Ilfotec HC 1+31, 6½ min. Relative log exposure (no absolute axis published).')
+L.append(f'        static let curve: [CurvePoint] = [{pts(B["hp5"]["dev"]["6.5"])}]')
+L.append(f'        static let logSens: [DataPoint] = [{pts(B["hp5"]["sens"])}]')
+L.append('    }')
+L.append('    enum multigrade {')
+for gname, c in B['multigrade'].items(): L.append(f'        static let grade_{gname}: [CurvePoint] = [{pts(c)}]')
+L.append('    }')
+L.append('}')
+open('SheetsData2.swift', 'w').write('\n'.join(L) + '\n')
+print('\n'.join(log))
