@@ -19,6 +19,9 @@ cp "$BIN/FilmSim" "$APP/Contents/MacOS/FilmSim"
 ditto "$BIN/Sparkle.framework" "$APP/Contents/Frameworks/Sparkle.framework"
 install_name_tool -add_rpath "@executable_path/../Frameworks" "$APP/Contents/MacOS/FilmSim" 2>/dev/null || true
 cp "$BIN/filmsim-cli" build/filmsim-cli
+# RGB → spectrum table: slow to calculate, so it's done here instead of at every launch.
+"$BIN/filmsim-cli" spectrum-table "$APP/Contents/Resources/SpectralUpsampler.table"
+cp "$APP/Contents/Resources/SpectralUpsampler.table" build/SpectralUpsampler.table
 
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>

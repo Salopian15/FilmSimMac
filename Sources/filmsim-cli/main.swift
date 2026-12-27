@@ -21,6 +21,7 @@ func usage() -> Never {
       filmsim-cli stocks                     list stocks
       filmsim-cli report [stock id]          validation report and tone / colour response
       filmsim-cli export-stock <id> <file>   write a stock as JSON (template for new stocks)
+      filmsim-cli spectrum-table <file>      calculate the RGB → spectrum table (used by build-app.sh)
     """)
     exit(1)
 }
@@ -61,6 +62,16 @@ case "export-stock":
     guard args.count >= 2 else { usage() }
     try StockLibrary.encode(stock(args[0])).write(to: URL(fileURLWithPath: args[1]))
     print("wrote \(args[1])")
+
+case "spectrum-table":
+    // Always calculated, never copied from an existing table.
+    guard let path = args.first else { usage() }
+    let table = SpectralUpsampler.calculated()
+    try table.tableData().write(to: URL(fileURLWithPath: path))
+    guard let loaded = SpectralUpsampler(contentsOf: URL(fileURLWithPath: path)), loaded.coefficients == table.coefficients else {
+        FileHandle.standardError.write("error: \(path) doesn't read back correctly\n".data(using: .utf8)!); exit(1)
+    }
+    print("wrote \(path)")
 
 case "report":
     let st = stock(args.first ?? "kodak.kodachrome64")

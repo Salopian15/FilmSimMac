@@ -29,6 +29,7 @@ To work on the code, open `Package.swift` in Xcode and run the `FilmSim` scheme.
 CLI:
 - `filmsim-cli develop in.ARW out.jpg [--stock kodak.kodachrome25 --exposure -1 --view projector …]` develops a file.
 - `filmsim-cli report <stock>` prints the validation numbers and the tone and colour response.
+- `filmsim-cli spectrum-table <file>` calculates the RGB → spectrum table. `build-app.sh` runs it and puts the result in the app, so it isn't recalculated at every launch. `swift run` has no table and calculates it on start.
 - `filmsim-cli selftest` checks the GPU against the CPU reference model.
 
 ## The model

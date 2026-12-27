@@ -10,7 +10,9 @@ import Foundation
 /// Why: film layers respond to spectra, not RGB. Reconstructing a plausible spectrum per pixel lets
 /// the film's real sensitivity curves act on it, instead of a single 3×3 approximation.
 public final class SpectralUpsampler: @unchecked Sendable {
-    public static let shared = SpectralUpsampler()
+    /// Loaded from the table the build script puts in the app; calculated if there isn't one (e.g. `swift run`).
+    public static let shared: SpectralUpsampler =
+        Bundle.main.url(forResource: tableName, withExtension: nil).flatMap { SpectralUpsampler(contentsOf: $0) } ?? calculated()
     public static let res = 64
     /// Largest max-channel value fitted as a reflectance; brighter colours are fitted at this lightness
     /// and scaled up (scene radiance has no absolute reflectance scale).
@@ -93,7 +95,53 @@ public final class SpectralUpsampler: @unchecked Sendable {
         a[0][0] * (a[1][1] * a[2][2] - a[1][2] * a[2][1]) - a[0][1] * (a[1][0] * a[2][2] - a[1][2] * a[2][0]) + a[0][2] * (a[1][0] * a[2][1] - a[1][1] * a[2][0])
     }
 
-    private init() {
+    private init(coefficients: [[SIMD4<Float>]], worstFitError: Double, worstFitErrorRec2020: Double) {
+        self.coefficients = coefficients
+        self.worstFitError = worstFitError
+        self.worstFitErrorRec2020 = worstFitErrorRec2020
+    }
+
+    // MARK: Precomputed table
+
+    /// File layout (little-endian): magic, grid size (UInt32), the two worst fit errors (Double), then
+    /// c0, c1, c2 as Float32 for every grid point of the three faces.
+    public static let tableName = "SpectralUpsampler.table"
+    private static let magic = Data("FSUT0001".utf8)
+    private static let headerSize = 8 + 4 + 16
+
+    public func tableData() -> Data {
+        var d = Self.magic
+        func put(_ v: some FixedWidthInteger) { withUnsafeBytes(of: v.littleEndian) { d.append(contentsOf: $0) } }
+        put(UInt32(Self.res)); put(worstFitError.bitPattern); put(worstFitErrorRec2020.bitPattern)
+        var values: [UInt32] = []
+        values.reserveCapacity(9 * Self.res * Self.res * Self.res)
+        for face in coefficients { for c in face { for i in 0..<3 { values.append(c[i].bitPattern.littleEndian) } } }
+        values.withUnsafeBytes { d.append(contentsOf: $0) }
+        return d
+    }
+
+    /// Nil if the file is missing, truncated or made for a different grid.
+    public convenience init?(contentsOf url: URL) {
+        let count = Self.res * Self.res * Self.res
+        guard let d = try? Data(contentsOf: url), d.count == Self.headerSize + 3 * count * 12, d.prefix(8) == Self.magic else { return nil }
+        let table: (faces: [[SIMD4<Float>]], worst: Double, worst2020: Double)? = d.withUnsafeBytes { raw in
+            guard UInt32(littleEndian: raw.loadUnaligned(fromByteOffset: 8, as: UInt32.self)) == UInt32(Self.res) else { return nil }
+            func double(_ o: Int) -> Double { Double(bitPattern: UInt64(littleEndian: raw.loadUnaligned(fromByteOffset: o, as: UInt64.self))) }
+            func float(_ o: Int) -> Float { Float(bitPattern: UInt32(littleEndian: raw.loadUnaligned(fromByteOffset: o, as: UInt32.self))) }
+            let faces = (0..<3).map { f in
+                (0..<count).map { i -> SIMD4<Float> in
+                    let o = Self.headerSize + (f * count + i) * 12
+                    return SIMD4(float(o), float(o + 4), float(o + 8), 0)
+                }
+            }
+            return (faces, double(12), double(20))
+        }
+        guard let table else { return nil }
+        self.init(coefficients: table.faces, worstFitError: table.worst, worstFitErrorRec2020: table.worst2020)
+    }
+
+    /// Fits the whole grid: about two minutes of CPU time, spread over every core.
+    public static func calculated() -> SpectralUpsampler {
         let res = Self.res
         var faces = [[SIMD4<Float>]](repeating: [SIMD4<Float>](repeating: .zero, count: res * res * res), count: 3)
         let lock = NSLock()
@@ -138,9 +186,7 @@ public final class SpectralUpsampler: @unchecked Sendable {
             worst = max(worst, localWorst); worst2020 = max(worst2020, localWorst2020)
             lock.unlock()
         }
-        coefficients = faces
-        worstFitError = worst
-        worstFitErrorRec2020 = worst2020
+        return SpectralUpsampler(coefficients: faces, worstFitError: worst, worstFitErrorRec2020: worst2020)
     }
 
     // MARK: CPU lookup (mirrors the shader)
