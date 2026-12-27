@@ -33,6 +33,9 @@ jobs:
           printf '%s' "$SPARKLE_PRIVATE_KEY" | .build/artifacts/sparkle/Sparkle/bin/sign_update --ed-key-file - "FilmSim-$VERSION.zip" > "$RUNNER_TEMP/sig.txt"
           cat "$RUNNER_TEMP/sig.txt"
 
+      - name: Check signature against the app's key
+        run: swift scripts/verify-update.swift build/FilmSim.app/Contents/Info.plist "FilmSim-$VERSION.zip" "$RUNNER_TEMP/sig.txt"
+
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
