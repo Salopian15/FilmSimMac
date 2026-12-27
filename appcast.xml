@@ -21,7 +21,7 @@
       <sparkle:shortVersionString>1.1</sparkle:shortVersionString>
       <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
       <link>https://github.com/Salopian15/FilmSimMac/releases/tag/v1.1</link>
-      <enclosure url="https://github.com/Salopian15/FilmSimMac/releases/download/v1.1/FilmSim-1.1.zip" type="application/octet-stream" sparkle:edSignature="mcI4X+T+SmU4A9bkl4zQK57NrYpEPQVt8VL3nOALG2kq+pgNyYSQlMuN6PVocN0gr7RUIg3jj0Ks4Yo/A+PkBw==" length="1888176"/>
+      <enclosure url="https://github.com/Salopian15/FilmSimMac/releases/download/v1.1/FilmSim-1.1.zip" type="application/octet-stream" sparkle:edSignature="yvfP8xU8EtLN855yT61JmkPQ7WLbrwqdkoHe3qdSECWLAIoUkB2oHGiIGkMLgrikg9YNSmvd0Q/ttmhYBhOnDw==" length="1888176"/>
     </item>
   </channel>
 </rss>
