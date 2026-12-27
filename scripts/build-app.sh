@@ -53,5 +53,9 @@ PLIST
 
 # Ad-hoc signature (no Apple Developer ID). Updates are verified with the Sparkle EdDSA key instead.
 xattr -cr "$APP"
-codesign --force --deep --sign - "$APP" >/dev/null
+# Hardened runtime blocks code injection into the app. An ad-hoc signature has no team ID, so library
+# validation has to be off or the app can't load Sparkle.framework.
+codesign --force --deep --options runtime --sign - "$APP/Contents/Frameworks/Sparkle.framework"
+codesign --force --options runtime --entitlements scripts/FilmSim.entitlements --sign - "$APP"
+codesign --verify --deep --strict "$APP"
 echo "Built $APP and build/filmsim-cli"

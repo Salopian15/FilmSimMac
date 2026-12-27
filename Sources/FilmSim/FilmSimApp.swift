@@ -31,6 +31,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.setActivationPolicy(.regular)
         _ = Updater.shared
         NSApp.activate(ignoringOtherApps: true)
+        #if DEBUG
         // Debug: FILMSIM_SNAPSHOT=<dir> writes PNGs of the app's own windows after a delay.
         if let dir = ProcessInfo.processInfo.environment["FILMSIM_SNAPSHOT"] {
             DispatchQueue.main.asyncAfter(deadline: .now() + 8) {
@@ -42,6 +43,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 }
             }
         }
+        #endif
     }
     func application(_ application: NSApplication, open urls: [URL]) {
         if let u = urls.first { Task { @MainActor in AppModel.shared.open(u) } }
@@ -115,9 +117,11 @@ struct ContentView: View {
             }
         }
         .onAppear {
+            #if DEBUG
             if ProcessInfo.processInfo.environment["FILMSIM_SCOPE"] != nil { openWindow(id: "microscope") }
             if let id = ProcessInfo.processInfo.environment["FILMSIM_STOCK"] { model.stockID = id }
             if let f = ProcessInfo.processInfo.environment["FILMSIM_OPEN"] { model.open(URL(fileURLWithPath: f)) }
+            #endif
         }
         .sheet(isPresented: $showExport) { ExportSheet(isPresented: $showExport) }
         .alert("FilmSim", isPresented: Binding(get: { model.errorMessage != nil }, set: { if !$0 { model.errorMessage = nil } })) {

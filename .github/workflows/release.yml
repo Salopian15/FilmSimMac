@@ -12,8 +12,11 @@ permissions:
 jobs:
   release:
     runs-on: macos-15
+    # Holds SPARKLE_PRIVATE_KEY. Add a required reviewer to this environment in the repo settings
+    # so a pushed tag can't be signed and shipped without approval.
+    environment: release
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Build
         run: |
@@ -26,9 +29,8 @@ jobs:
         env:
           SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
         run: |
-          printf '%s' "$SPARKLE_PRIVATE_KEY" > "$RUNNER_TEMP/sparkle_key"
-          .build/artifacts/sparkle/Sparkle/bin/sign_update --ed-key-file "$RUNNER_TEMP/sparkle_key" "FilmSim-$VERSION.zip" > "$RUNNER_TEMP/sig.txt"
-          rm "$RUNNER_TEMP/sparkle_key"
+          # The key goes in on stdin so it is never written to disk.
+          printf '%s' "$SPARKLE_PRIVATE_KEY" | .build/artifacts/sparkle/Sparkle/bin/sign_update --ed-key-file - "FilmSim-$VERSION.zip" > "$RUNNER_TEMP/sig.txt"
           cat "$RUNNER_TEMP/sig.txt"
 
       - name: Publish release
